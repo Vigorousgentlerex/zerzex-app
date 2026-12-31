@@ -5,7 +5,6 @@ if (tg) { tg.ready(); tg.expand(); }
 const API_BASE = "https://zerzex-api.wispbyte.app";
 let COLLECTIONS = [];
 let activeCol = null;
-let activeTab = "all";
 
 async function loadCollections() {
   const grid = document.getElementById("grid");
@@ -14,13 +13,10 @@ async function loadCollections() {
     const res = await fetch(`${API_BASE}/api/collections`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    // Agar API { collections: [...] } ya direct [...] bheje, dono handle ho jayenge
-    COLLECTIONS = Array.isArray(data) ? data : (data.collections || data.items || []);
+    COLLECTIONS = data.collections || [];
     renderGrid();
   } catch (err) {
-    grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#f87171;padding:24px;">
-      API load failed: ${err.message}
-    </div>`;
+    grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#f87171;padding:24px;">API load failed: ${err.message}</div>`;
   }
 }
 
@@ -32,55 +28,79 @@ function renderGrid() {
   }
   grid.innerHTML = COLLECTIONS.map((c, idx) => `
     <div class="card" onclick="openProfile(${idx})">
-      <img class="card-banner" src="${c.banner || c.thumb || c.cover || 'https://picsum.photos/400/200'}" alt="">
+      <img class="card-banner" src="https://picsum.photos/seed/zerzex-${c.id}/400/200" alt="">
       <div class="card-body">
-        <img class="avatar" src="${c.avatar || c.thumb || c.cover || 'https://picsum.photos/100'}" alt="">
-        <div class="card-title">${c.name || c.title || 'Collection ' + (idx+1)}</div>
+        <img class="avatar" src="https://picsum.photos/seed/zerzex-av-${c.id}/100" alt="">
+        <div class="card-title">${c.name}</div>
+        <div style="font-size:11px;color:#9ca3af;margin-top:2px;">${c.count} videos</div>
       </div>
     </div>
   `).join("");
 }
 
-function openProfile(idx) {
+async function openProfile(idx) {
   activeCol = COLLECTIONS[idx];
-  activeTab = "all";
   document.getElementById("gridView").classList.add("hidden");
   document.getElementById("profileView").classList.remove("hidden");
-  document.getElementById("profileBanner").src = activeCol.banner || activeCol.thumb || activeCol.cover || "";
-  document.getElementById("profileAvatar").src = activeCol.avatar || activeCol.thumb || activeCol.cover || "";
-  document.getElementById("profileName").textContent = activeCol.name || activeCol.title || "";
-  renderMedia();
-}
+  document.getElementById("profileBanner").src = `https://picsum.photos/seed/zerzex-${activeCol.id}/400/200`;
+  document.getElementById("profileAvatar").src = `https://picsum.photos/seed/zerzex-av-${activeCol.id}/100`;
+  document.getElementById("profileName").textContent = `${activeCol.name} (${activeCol.count})`;
 
-function renderMedia() {
   const list = document.getElementById("mediaList");
-  const items = activeCol.items || activeCol.videos || [];
-  const filtered = activeTab === "all" ? items : items.filter(i => (i.type || "video").toLowerCase() === activeTab);
-  if (!filtered.length) {
-    list.innerHTML = `<div style="text-align:center;color:#9ca3af;padding:20px;">No items in this tab.</div>`;
-    return;
+  list.innerHTML = `<div style="text-align:center;color:#9ca3af;padding:20px;">Loading videos...</div>`;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/collections/${activeCol.id}`);
+    const data = await res.json();
+    const items = data.items || [];
+    if (!items.length) {
+      list.innerHTML = `<div style="text-align:center;color:#9ca3af;padding:20px;">No videos found.</div>`;
+      return;
+    }
+    list.innerHTML = items.map(item => `
+      <div class="media-card">
+        <div class="media-thumb-area">
+          <img class="media-thumb" src="${item.thumb_url ? API_BASE + item.thumb_url : 'https://picsum.photos/seed/v-' + item.id + '/400/220'}" alt="">
+        </div>
+        <div class="media-footer">
+          <div>${item.title}</div>
+          <div style="display:flex;gap:6px;">
+            <button class="watch-btn" onclick="playInApp('${API_BASE}${item.stream_url}', '${item.title}')">▶ Play</button>
+          </div>
+        </div>
+      </div>
+    `).join("");
+  } catch (err) {
+    list.innerHTML = `<div style="text-align:center;color:#f87171;padding:20px;">Failed: ${err.message}</div>`;
   }
-  list.innerHTML = filtered.map(item => `
-    <div class="media-card">
-      <div class="media-thumb-area">
-        <img class="media-thumb" src="${item.thumb || item.thumbnail || ''}" alt="">
-        ${item.duration ? `<span class="badge">${item.duration}</span>` : ""}
-      </div>
-      <div class="media-footer">
-        <div>${item.title || item.name || "Untitled"}</div>
-        <button class="watch-btn" onclick='sendItem(${JSON.stringify(activeCol.id || "")}, ${JSON.stringify(item.id || "")})'>▶ Get Free</button>
-      </div>
-    </div>
-  `).join("");
 }
 
-function sendItem(colId, itemId) {
-  const payload = JSON.stringify({ col_id: colId, item_id: itemId });
-  if (tg && tg.sendData) {
-    tg.sendData(payload);
-  } else {
-    alert("Payload: " + payload);
+function playInApp(url, title) {
+  let modal = document.getElementById("videoModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "videoModal";
+    modal.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:999;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:12px;";
+    modal.innerHTML = `
+      <div style="width:100%;max-width:480px;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span id="modalTitle" style="font-weight:600;color:#fff;"></span>
+        <button onclick="closePlayer()" style="background:#374151;color:#fff;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;">✕ Close</button>
+      </div>
+      <video id="modalVideo" controls autoplay playsinline style="width:100%;max-width:480px;border-radius:10px;background:#000;"></video>
+    `;
+    document.body.appendChild(modal);
   }
+  document.getElementById("modalTitle").textContent = title;
+  const video = document.getElementById("modalVideo");
+  video.src = url;
+  modal.style.display = "flex";
+}
+
+function closePlayer() {
+  const modal = document.getElementById("videoModal");
+  const video = document.getElementById("modalVideo");
+  if (video) { video.pause(); video.src = ""; }
+  if (modal) modal.style.display = "none";
 }
 
 loadCollections();
