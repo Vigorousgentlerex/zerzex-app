@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Watch & Download</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #0e1012;
+      --card: #1a1d21;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #2dd4bf;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 12px; }
+
+    .header { text-align: center; padding: 8px 0 14px; font-weight: 700; font-size: 16px; letter-spacing: 0.5px; }
+    .sub { font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 2px; }
+
+    /* 2-Column Grid */
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .card { background: var(--card); border-radius: 14px; overflow: hidden; cursor: pointer; border: 1px solid #262b31; }
+    .card-banner { width: 100%; height: 110px; object-fit: cover; display: block; }
+    .card-body { padding: 0 10px 12px; position: relative; }
+    .avatar { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; border: 2px solid var(--card); margin-top: -24px; background: #222; }
+    .card-title { font-size: 14px; font-weight: 600; margin-top: 6px; }
+
+    /* Profile View */
+    .hidden { display: none !important; }
+    .profile-banner { width: 100%; height: 160px; object-fit: cover; border-radius: 14px; }
+    .profile-top { display: flex; justify-content: space-between; align-items: flex-end; padding: 0 8px; margin-top: -32px; }
+    .profile-avatar { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; border: 3px solid var(--bg); }
+    .back-btn { background: var(--card); color: var(--text); border: 1px solid #2e343b; padding: 8px 14px; border-radius: 10px; cursor: pointer; font-size: 13px; }
+    .profile-name { font-size: 20px; font-weight: 700; margin: 10px 8px; }
+
+    .tabs { display: flex; gap: 18px; border-bottom: 1px solid #262b31; padding: 0 8px; margin-bottom: 12px; }
+    .tab { padding: 10px 2px; font-size: 14px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+    .tab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+
+    .media-list { display: flex; flex-direction: column; gap: 12px; }
+    .media-card { background: var(--card); border-radius: 14px; overflow: hidden; border: 1px solid #262b31; }
+    .media-thumb-wrap { position: relative; }
+    .media-thumb { width: 100%; height: 180px; object-fit: cover; display: block; }
+    .badge { position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,0.7); padding: 3px 8px; border-radius: 6px; font-size: 12px; }
+    .media-footer { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; }
+    .watch-btn { background: var(--accent); color: #0b0f10; border: none; padding: 8px 14px; border-radius: 10px; font-weight: 700; cursor: pointer; font-size: 13px; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    WATCH AND DOWNLOAD
+    <div class="sub">mini app</div>
+  </div>
+
+  <!-- Grid View -->
+  <div id="gridView" class="grid"></div>
+
+  <!-- Profile View -->
+  <div id="profileView" class="hidden">
+    <img id="pBanner" class="profile-banner" src="" alt="" />
+    <div class="profile-top">
+      <img id="pAvatar" class="profile-avatar" src="" alt="" />
+      <button class="back-btn" onclick="goBack()">← Back</button>
+    </div>
+    <div id="pName" class="profile-name"></div>
+
+    <div class="tabs">
+      <div class="tab active" onclick="setTab('all', this)">All</div>
+      <div class="tab" onclick="setTab('video', this)">Videos</div>
+      <div class="tab" onclick="setTab('photo', this)">Photos</div>
+      <div class="tab" onclick="setTab('album', this)">Albums</div>
+    </div>
+
+    <div id="mediaList" class="media-list"></div>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) tg.expand();
+
+    // Yahan apne collections aur items add karo
+    const COLLECTIONS = [
+      {
+        id: "col_1",
+        name: "Collection 1",
+        banner: "https://picsum.photos/seed/b1/600/350",
+        avatar: "https://picsum.photos/seed/a1/200/200",
+        items: [
+          { id: "vid_101", type: "video", title: "Part 1", duration: "11:13", thumb: "https://picsum.photos/seed/v1/600/350" },
+          { id: "pho_102", type: "photo", title: "Set 1", duration: "Photo", thumb: "https://picsum.photos/seed/p1/600/350" }
+        ]
+      },
+      {
+        id: "col_2",
+        name: "Collection 2",
+        banner: "https://picsum.photos/seed/b2/600/350",
+        avatar: "https://picsum.photos/seed/a2/200/200",
+        items: [
+          { id: "vid_201", type: "video", title: "Full Video", duration: "04:07", thumb: "https://picsum.photos/seed/v2/600/350" }
+        ]
+      }
+    ];
+
+    let currentCol = null;
+    let currentTab = "all";
+
+    function renderGrid() {
+      const grid = document.getElementById("gridView");
+      grid.innerHTML = COLLECTIONS.map(c => `
+        <div class="card" onclick="openProfile('${c.id}')">
+          <img class="card-banner" src="${c.banner}" alt="${c.name}" />
+          <div class="card-body">
+            <img class="avatar" src="${c.avatar}" alt="${c.name}" />
+            <div class="card-title">${c.name}</div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function openProfile(colId) {
+      currentCol = COLLECTIONS.find(c => c.id === colId);
+      currentTab = "all";
+      document.getElementById("pBanner").src = currentCol.banner;
+      document.getElementById("pAvatar").src = currentCol.avatar;
+      document.getElementById("pName").textContent = currentCol.name;
+      document.querySelectorAll(".tab").forEach((t, i) => t.classList.toggle("active", i === 0));
+      document.getElementById("gridView").classList.add("hidden");
+      document.getElementById("profileView").classList.remove("hidden");
+      renderMedia();
+    }
+
+    function goBack() {
+      document.getElementById("profileView").classList.add("hidden");
+      document.getElementById("gridView").classList.remove("hidden");
+    }
+
+    function setTab(tab, el) {
+      currentTab = tab;
+      document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+      el.classList.add("active");
+      renderMedia();
+    }
+
+    function renderMedia() {
+      const list = document.getElementById("mediaList");
+      const filtered = currentCol.items.filter(i => currentTab === "all" || i.type === currentTab);
+      if (!filtered.length) {
+        list.innerHTML = `<div style="color:#9ca3af;text-align:center;padding:24px;">Is tab mein abhi kuch nahi hai.</div>`;
+        return;
+      }
+      list.innerHTML = filtered.map(item => `
+        <div class="media-card">
+          <div class="media-thumb-wrap">
+            <img class="media-thumb" src="${item.thumb}" alt="${item.title}" />
+            <div class="badge">${item.duration}</div>
+          </div>
+          <div class="media-footer">
+            <div>${item.title}</div>
+            <button class="watch-btn" onclick="sendToBot('${currentCol.id}', '${item.id}')">▶ Get Free</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function sendToBot(colId, itemId) {
+      const payload = JSON.stringify({ col_id: colId, item_id: itemId });
+      if (tg) {
+        tg.sendData(payload);
+        tg.close();
+      } else {
+        alert("Sent to bot: " + payload);
+      }
+    }
+
+    renderGrid();
+  </script>
+</body>
+</html>
