@@ -128,7 +128,10 @@
             <img class="media-thumb" loading="lazy" src="${item.thumb_url ? API_BASE + item.thumb_url : 'https://picsum.photos/seed/v-' + item.id + '/400/220'}" alt="">
             <div class="media-footer">
               <div>${item.title}</div>
-              <button class="watch-btn" onclick="playInApp('${API_BASE}${item.stream_url}', '${item.title}')">▶ Play</button>
+              <div style="display:flex;gap:6px;">
+                <button class="watch-btn" style="background:#374151;color:#fff;" onclick="sendToBot(${activeCol.id}, ${item.id})">📩 Bot</button>
+                <button class="watch-btn" onclick="playInApp('${API_BASE}${item.stream_url}', '${item.title}', ${activeCol.id}, ${item.id})">▶ Play</button>
+              </div>
             </div>
           </div>
         `).join("");
@@ -137,7 +140,16 @@
       }
     }
 
-    function playInApp(url, title) {
+    function sendToBot(colId, itemId) {
+      if (!tg) {
+        alert("Telegram app ke andar se open karo.");
+        return;
+      }
+      tg.sendData(JSON.stringify({ col_id: colId, item_id: itemId }));
+      tg.close();
+    }
+
+    function playInApp(url, title, colId, itemId) {
       let modal = document.getElementById("videoModal");
       if (!modal) {
         modal = document.createElement("div");
@@ -149,11 +161,26 @@
             <button onclick="closePlayer()" style="background:#374151;color:#fff;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;">✕ Close</button>
           </div>
           <video id="modalVideo" controls autoplay playsinline style="width:100%;max-width:480px;border-radius:10px;background:#000;"></video>
+          <div id="modalFallback" style="display:none;width:100%;max-width:480px;margin-top:12px;text-align:center;background:#1f2937;padding:14px;border-radius:10px;">
+            <div style="color:#f87171;font-size:13px;margin-bottom:10px;">Video 20 MB se badi hai — in-app stream nahi ho sakti.</div>
+            <button id="fallbackBotBtn" style="background:#2dd4bf;color:#052e2b;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;font-size:13px;">📩 Send to Bot Chat</button>
+          </div>
         `;
         document.body.appendChild(modal);
       }
       document.getElementById("modalTitle").textContent = title;
       const video = document.getElementById("modalVideo");
+      const fallback = document.getElementById("modalFallback");
+      const fallbackBtn = document.getElementById("fallbackBotBtn");
+
+      fallback.style.display = "none";
+      video.style.display = "block";
+      fallbackBtn.onclick = () => sendToBot(colId, itemId);
+      video.onerror = () => {
+        video.style.display = "none";
+        fallback.style.display = "block";
+      };
+
       video.src = url;
       modal.style.display = "flex";
     }
@@ -161,7 +188,7 @@
     function closePlayer() {
       const modal = document.getElementById("videoModal");
       const video = document.getElementById("modalVideo");
-      if (video) { video.pause(); video.src = ""; }
+      if (video) { video.onerror = null; video.pause(); video.src = ""; }
       if (modal) modal.style.display = "none";
     }
 
