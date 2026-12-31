@@ -1,107 +1,171 @@
-<script>
-const tg = window.Telegram?.WebApp;
-if (tg) { tg.ready(); tg.expand(); }
-
-const API_BASE = "https://zerzex-api.wispbyte.app";
-let COLLECTIONS = [];
-let activeCol = null;
-
-async function loadCollections() {
-  const grid = document.getElementById("grid");
-  grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#9ca3af;padding:24px;">Loading...</div>`;
-  try {
-    const res = await fetch(`${API_BASE}/api/collections`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    COLLECTIONS = data.collections || [];
-    renderGrid();
-  } catch (err) {
-    grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#f87171;padding:24px;">API load failed: ${err.message}</div>`;
-  }
-}
-
-function renderGrid() {
-  const grid = document.getElementById("grid");
-  if (!COLLECTIONS.length) {
-    grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#9ca3af;padding:24px;">No collections found.</div>`;
-    return;
-  }
-  grid.innerHTML = COLLECTIONS.map((c, idx) => `
-    <div class="card" onclick="openProfile(${idx})">
-      <img class="card-banner" src="https://picsum.photos/seed/zerzex-${c.id}/400/200" alt="">
-      <div class="card-body">
-        <img class="avatar" src="https://picsum.photos/seed/zerzex-av-${c.id}/100" alt="">
-        <div class="card-title">${c.name}</div>
-        <div style="font-size:11px;color:#9ca3af;margin-top:2px;">${c.count} videos</div>
-      </div>
-    </div>
-  `).join("");
-}
-
-async function openProfile(idx) {
-  activeCol = COLLECTIONS[idx];
-  document.getElementById("gridView").classList.add("hidden");
-  document.getElementById("profileView").classList.remove("hidden");
-  document.getElementById("profileBanner").src = `https://picsum.photos/seed/zerzex-${activeCol.id}/400/200`;
-  document.getElementById("profileAvatar").src = `https://picsum.photos/seed/zerzex-av-${activeCol.id}/100`;
-  document.getElementById("profileName").textContent = `${activeCol.name} (${activeCol.count})`;
-
-  const list = document.getElementById("mediaList");
-  list.innerHTML = `<div style="text-align:center;color:#9ca3af;padding:20px;">Loading videos...</div>`;
-
-  try {
-    const res = await fetch(`${API_BASE}/api/collections/${activeCol.id}`);
-    const data = await res.json();
-    const items = data.items || [];
-    if (!items.length) {
-      list.innerHTML = `<div style="text-align:center;color:#9ca3af;padding:20px;">No videos found.</div>`;
-      return;
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zerzex App</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #0e1012;
+      --card: #1a1d21;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #2dd4bf;
     }
-    list.innerHTML = items.map(item => `
-      <div class="media-card">
-        <div class="media-thumb-area">
-          <img class="media-thumb" src="${item.thumb_url ? API_BASE + item.thumb_url : 'https://picsum.photos/seed/v-' + item.id + '/400/220'}" alt="">
-        </div>
-        <div class="media-footer">
-          <div>${item.title}</div>
-          <div style="display:flex;gap:6px;">
-            <button class="watch-btn" onclick="playInApp('${API_BASE}${item.stream_url}', '${item.title}')">▶ Play</button>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 12px; }
+
+    .header { text-align: center; padding: 8px 0 14px; font-size: 16px; font-weight: 700; letter-spacing: 0.5px; }
+    .sub { font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 2px; }
+
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .card { background: var(--card); border-radius: 14px; overflow: hidden; cursor: pointer; border: 1px solid #262b31; }
+    .card-banner { width: 100%; height: 110px; object-fit: cover; display: block; }
+    .card-body { padding: 0 10px 12px; position: relative; }
+    .avatar { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; border: 2px solid var(--card); margin-top: -24px; background: #222; }
+    .card-title { font-size: 14px; font-weight: 600; margin-top: 6px; }
+
+    .hidden { display: none !important; }
+    .back-btn { background: #262b31; color: var(--text); border: none; border-radius: 10px; padding: 8px 12px; font-size: 13px; cursor: pointer; margin-bottom: 10px; }
+    .profile-banner { width: 100%; height: 150px; object-fit: cover; border-radius: 14px; }
+    .profile-top { display: flex; align-items: flex-end; gap: 10px; padding: 0 8px; margin-top: -32px; margin-bottom: 14px; }
+    .profile-avatar { width: 68px; height: 68px; border-radius: 50%; object-fit: cover; border: 3px solid var(--bg); background: #222; }
+    .profile-name { font-size: 17px; font-weight: 700; padding-bottom: 6px; }
+
+    .media-list { display: flex; flex-direction: column; gap: 12px; }
+    .media-card { background: var(--card); border-radius: 12px; overflow: hidden; border: 1px solid #262b31; }
+    .media-thumb { width: 100%; height: 180px; object-fit: cover; display: block; background: #111; }
+    .media-footer { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; font-size: 13px; font-weight: 600; }
+    .watch-btn { background: var(--accent); color: #052e2b; border: none; border-radius: 8px; padding: 7px 14px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div id="gridView">
+    <div class="header">
+      ZERZEX
+      <div class="sub">Collections Library</div>
+    </div>
+    <div id="grid" class="grid"></div>
+  </div>
+
+  <div id="profileView" class="hidden">
+    <button class="back-btn" onclick="goBack()">← Back</button>
+    <img id="profileBanner" class="profile-banner" src="" alt="">
+    <div class="profile-top">
+      <img id="profileAvatar" class="profile-avatar" src="" alt="">
+      <div id="profileName" class="profile-name"></div>
+    </div>
+    <div id="mediaList" class="media-list"></div>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+
+    const API_BASE = "https://zerzex-api.wispbyte.app";
+    let COLLECTIONS = [];
+    let activeCol = null;
+
+    function goBack() {
+      document.getElementById("profileView").classList.add("hidden");
+      document.getElementById("gridView").classList.remove("hidden");
+    }
+
+    async function loadCollections() {
+      const grid = document.getElementById("grid");
+      grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#9ca3af;padding:24px;">Loading...</div>`;
+      try {
+        const res = await fetch(`${API_BASE}/api/collections`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        COLLECTIONS = data.collections || [];
+        renderGrid();
+      } catch (err) {
+        grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#f87171;padding:24px;">API load failed: ${err.message}</div>`;
+      }
+    }
+
+    function renderGrid() {
+      const grid = document.getElementById("grid");
+      if (!COLLECTIONS.length) {
+        grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#9ca3af;padding:24px;">No collections found.</div>`;
+        return;
+      }
+      grid.innerHTML = COLLECTIONS.map((c, idx) => `
+        <div class="card" onclick="openProfile(${idx})">
+          <img class="card-banner" loading="lazy" src="https://picsum.photos/seed/zerzex-${c.id}/400/200" alt="">
+          <div class="card-body">
+            <img class="avatar" loading="lazy" src="https://picsum.photos/seed/zerzex-av-${c.id}/100" alt="">
+            <div class="card-title">${c.name}</div>
+            <div style="font-size:11px;color:#9ca3af;margin-top:2px;">${c.count} videos</div>
           </div>
         </div>
-      </div>
-    `).join("");
-  } catch (err) {
-    list.innerHTML = `<div style="text-align:center;color:#f87171;padding:20px;">Failed: ${err.message}</div>`;
-  }
-}
+      `).join("");
+    }
 
-function playInApp(url, title) {
-  let modal = document.getElementById("videoModal");
-  if (!modal) {
-    modal = document.createElement("div");
-    modal.id = "videoModal";
-    modal.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:999;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:12px;";
-    modal.innerHTML = `
-      <div style="width:100%;max-width:480px;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <span id="modalTitle" style="font-weight:600;color:#fff;"></span>
-        <button onclick="closePlayer()" style="background:#374151;color:#fff;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;">✕ Close</button>
-      </div>
-      <video id="modalVideo" controls autoplay playsinline style="width:100%;max-width:480px;border-radius:10px;background:#000;"></video>
-    `;
-    document.body.appendChild(modal);
-  }
-  document.getElementById("modalTitle").textContent = title;
-  const video = document.getElementById("modalVideo");
-  video.src = url;
-  modal.style.display = "flex";
-}
+    async function openProfile(idx) {
+      activeCol = COLLECTIONS[idx];
+      document.getElementById("gridView").classList.add("hidden");
+      document.getElementById("profileView").classList.remove("hidden");
+      document.getElementById("profileBanner").src = `https://picsum.photos/seed/zerzex-${activeCol.id}/400/200`;
+      document.getElementById("profileAvatar").src = `https://picsum.photos/seed/zerzex-av-${activeCol.id}/100`;
+      document.getElementById("profileName").textContent = `${activeCol.name} (${activeCol.count})`;
 
-function closePlayer() {
-  const modal = document.getElementById("videoModal");
-  const video = document.getElementById("modalVideo");
-  if (video) { video.pause(); video.src = ""; }
-  if (modal) modal.style.display = "none";
-}
+      const list = document.getElementById("mediaList");
+      list.innerHTML = `<div style="text-align:center;color:#9ca3af;padding:20px;">Loading videos...</div>`;
 
-loadCollections();
-</script>
+      try {
+        const res = await fetch(`${API_BASE}/api/collections/${activeCol.id}`);
+        const data = await res.json();
+        const items = data.items || [];
+        if (!items.length) {
+          list.innerHTML = `<div style="text-align:center;color:#9ca3af;padding:20px;">No videos found.</div>`;
+          return;
+        }
+        list.innerHTML = items.map(item => `
+          <div class="media-card">
+            <img class="media-thumb" loading="lazy" src="${item.thumb_url ? API_BASE + item.thumb_url : 'https://picsum.photos/seed/v-' + item.id + '/400/220'}" alt="">
+            <div class="media-footer">
+              <div>${item.title}</div>
+              <button class="watch-btn" onclick="playInApp('${API_BASE}${item.stream_url}', '${item.title}')">▶ Play</button>
+            </div>
+          </div>
+        `).join("");
+      } catch (err) {
+        list.innerHTML = `<div style="text-align:center;color:#f87171;padding:20px;">Failed: ${err.message}</div>`;
+      }
+    }
+
+    function playInApp(url, title) {
+      let modal = document.getElementById("videoModal");
+      if (!modal) {
+        modal = document.createElement("div");
+        modal.id = "videoModal";
+        modal.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:999;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:12px;";
+        modal.innerHTML = `
+          <div style="width:100%;max-width:480px;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span id="modalTitle" style="font-weight:600;color:#fff;"></span>
+            <button onclick="closePlayer()" style="background:#374151;color:#fff;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;">✕ Close</button>
+          </div>
+          <video id="modalVideo" controls autoplay playsinline style="width:100%;max-width:480px;border-radius:10px;background:#000;"></video>
+        `;
+        document.body.appendChild(modal);
+      }
+      document.getElementById("modalTitle").textContent = title;
+      const video = document.getElementById("modalVideo");
+      video.src = url;
+      modal.style.display = "flex";
+    }
+
+    function closePlayer() {
+      const modal = document.getElementById("videoModal");
+      const video = document.getElementById("modalVideo");
+      if (video) { video.pause(); video.src = ""; }
+      if (modal) modal.style.display = "none";
+    }
+
+    loadCollections();
+  </script>
+</body>
+</html>
